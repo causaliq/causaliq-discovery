@@ -43,6 +43,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   environments, CI matrix and generated scripts cover Python 3.10 to 3.14.
 
 ### Fixed
+
+- **Documentation build** - the `docs` extra pins `mkdocstrings==1.0.8` and
+  `mkdocstrings-python==2.0.11` for Python 3.11 and later. `mkdocstrings`
+  0.30.1 failed to render any page because `pymdown-extensions`, which
+  `mkdocs-material` pulls in, now requires the Markdown instance in the
+  highlighter.
 - **bnlearn variant runtime** - the sample is now handed to R as a temporary
   CSV datafile instead of generated R source literals. Literal serialisation
   made the R parser build one vector per value, so runtime grew faster than

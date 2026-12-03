@@ -7,31 +7,30 @@
 
 Advanced algorithms for learning causal structures from data and human & LLM-derived knowledge. This is part of the [CausalIQ ecosystem](https:https://causaliq.org/projects/)
 
-## Status
 
-🚧 **Active Development** - This repository is currently in active development, which involves:
+## Releases
 
-- defining an intuitive, flexible, interface which supports all the algorithms supported by LLM and human knowledge.
-- migrating score-based greedy algorithms from the legacy monolithic [discovery repo](https://github.com/causaliq/discovery)
-- supporting bnlearn and Tetrad algorithms used in existing [CausalIQ papers](https://causaliq.org/papers/)
-- extending the breadth and depth of algorithm coverage to cover: a larger selection of score, constraint and hybrid algorithms as well as continuous optimisation and time-series approaches 
-- enabling all algorithms to be used within [CausalIQ Workflows](https://causaliq.org/projects/workflow/)
 
-## Features
+### 🚧 Under Development
 
-✅ **Implemented Releases**
+- **v0.1.0.dev1 - Foundation Algorithms**
+
+  - Support for stable Tabu and HC, bnlearn and Tetrad/FGES without knowledge
+  - migrating score-based greedy algorithms from the legacy monolithic [discovery repo](https://github.com/causaliq/discovery)
+  - supporting bnlearn and Tetrad algorithms used in existing [CausalIQ papers](https://causaliq.org/papers/)
+
+### ✅ Implemented Releases
 
 - none
 
 *See Git commit history for detailed implementation progress*
 
-🛣️ Upcoming Releases
+### 🛣️ Upcoming Releases
 
-- **Release v1.0.0 Foundation**: Support for stable Tabu and HC, bnlearn and Tetrad/FGES without knowledge
 
-- **Release v2.0.0 Knowledge**: Structure learning supported by simulated human experts
+- **v2.0.0 - Knowledge**: Structure learning supported by simulated human experts
 
-- **Release v3.0.0 More Algorithms**: Expand the range and type of algorithms supported
+- **v3.0.0 - More Algorithms**: Expand the range and type of algorithms supported
 
 
 ### Feature Overview

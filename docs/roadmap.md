@@ -6,7 +6,7 @@ This project roadmap fits into the [overall ecosystem roadmap](https:/https://ca
 
 ## 🚧 Under Development
 
-### Release v0.1.0 Foundation Algorithms [October 2026]
+### Release v0.1.0 Foundation Algorithms [January 2027]
 
 Support for all algorithms listed in [algorithms.md](./userguide/algorithms.md) without
 knowledge guidance with the following commit sequence:
@@ -52,5 +52,5 @@ knowledge guidance with the following commit sequence:
   forbidden arc constraints from the CausalIQ Knowledge package
 
 - **Release v0.3.0 More Algorithms**: Expand to additional algorithm classes
-  (continuous optimisation, neural network-based, exact score-based)
+  (continuous optimisation, neural network-based, exact score-based, interventional data, and time-based)
 
