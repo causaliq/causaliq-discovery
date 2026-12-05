@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial project structure and scaffolding with environment setup, dummy CLI,
   pytest testing and CI testing on github.
+- **Parallel-safe data reuse** - `data_cache.load_cached_data` gives each
+  workflow job its own working copy of the cached dataset, so matrix jobs
+  running in parallel no longer disturb one another's sampling while the
+  input file is still read once per run at the maximum matrix sample size.
+  Requires a `causaliq-data` with `NumPy.copy_working_state()`
 
 ### Changed
 - **Version 2 metadata** - directory `_meta.json` files now use the shared

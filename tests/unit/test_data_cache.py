@@ -162,3 +162,57 @@ def test_load_cached_data_plain_reads_max_size(mocker) -> None:
     clear_data_cache()
     load_cached_data("data.csv", None, [50], None, randomise=None)
     assert captured["max_rows"] == 50
+
+
+# Every caller receives its own working copy over the cached dataset.
+def test_load_cached_data_returns_a_working_copy(mocker) -> None:
+    fake_numpy = mocker.MagicMock()
+    fake_numpy.data.shape = (100, 2)
+    copies = [object(), object()]
+    fake_numpy.copy_working_state.side_effect = copies
+    mock_read = mocker.patch(
+        "causaliq_discovery.data_cache.read_data",
+        return_value=(fake_numpy, {}),
+    )
+    clear_data_cache()
+
+    first = load_cached_data("data.csv", None, [50], None)
+    second = load_cached_data("data.csv", None, [50], None)
+
+    assert [first, second] == copies
+    assert mock_read.call_count == 1
+
+
+# A cached dataset large enough is reused rather than read again.
+def test_load_cached_data_reuses_large_enough_cache(mocker) -> None:
+    fake_numpy = mocker.MagicMock()
+    fake_numpy.data.shape = (500, 2)
+    mock_read = mocker.patch(
+        "causaliq_discovery.data_cache.read_data",
+        return_value=(fake_numpy, {}),
+    )
+    clear_data_cache()
+
+    load_cached_data("data.csv", None, [500], None)
+    load_cached_data("data.csv", None, [100], None)
+
+    assert mock_read.call_count == 1
+
+
+# A later job needing more rows re-reads the file at the larger size.
+def test_load_cached_data_rereads_for_larger_size(mocker) -> None:
+    small = mocker.MagicMock()
+    small.data.shape = (50, 2)
+    large = mocker.MagicMock()
+    large.data.shape = (500, 2)
+    mock_read = mocker.patch(
+        "causaliq_discovery.data_cache.read_data",
+        side_effect=[(small, {}), (large, {})],
+    )
+    clear_data_cache()
+
+    load_cached_data("data.csv", None, [50], None)
+    load_cached_data("data.csv", None, [500], None)
+
+    assert mock_read.call_count == 2
+    assert mock_read.call_args.args[2] == 500

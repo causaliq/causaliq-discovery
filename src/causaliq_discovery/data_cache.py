@@ -55,7 +55,9 @@ def load_cached_reference(path: str) -> BN:
 
     The reference network is parsed once per path and reused by every
     matrix job so the file is only read from disk once per workflow
-    run.
+    run.  It is only read by the caller (node names and topological
+    order), so one parsed object is safely shared between jobs running
+    in parallel.
 
     Args:
         path: Path to an ``.xdsl`` or ``.dsc`` reference network file.
@@ -169,9 +171,14 @@ def load_cached_data(
 
     The first action to need a given dataset reads it once from disk at
     the maximum sample size required by the matrix (using the ``N``
-    argument of ``NumPy.read``); later actions reuse the cached object
-    and only change the effective size via ``set_N``.  The cache is
-    keyed by the input path, so different networks are independent.
+    argument of ``NumPy.read``); later actions reuse the cached dataset.
+    The cache is keyed by the input path, so different networks are
+    independent.
+
+    Each caller receives its own working copy over the cached dataset,
+    so an action may sample and randomise it without disturbing a job
+    running in parallel on the same network.  Copies share the data
+    array, so the file is still read once and held once.
 
     When the ``row_sample`` randomisation option is active the data is
     read at *ten times* the maximum requested sample size so that row
@@ -186,15 +193,14 @@ def load_cached_data(
         randomise: Optional randomisation options for the action.
 
     Returns:
-        A cached or freshly loaded NumPy data object.
+        A working copy over the cached or freshly loaded dataset.
     """
     max_n = required_max_sample_size(sizes, context)
     if max_n is not None and randomise and "row_sample" in randomise:
         max_n = max_n * 10
     key = _cache_key(input_path, variable_types)
     cached = _DATA_CACHE.get(key)
-    if cached is not None and (max_n is None or cached.data.shape[0] >= max_n):
-        return cached
-    numpy_data, _ = read_data(input_path, variable_types, max_n)
-    _DATA_CACHE[key] = numpy_data
-    return numpy_data
+    if cached is None or (max_n is not None and cached.data.shape[0] < max_n):
+        cached, _ = read_data(input_path, variable_types, max_n)
+        _DATA_CACHE[key] = cached
+    return cached.copy_working_state()
