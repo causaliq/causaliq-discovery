@@ -90,6 +90,12 @@ def test_dstype_from_df_integer_raises_value_error() -> None:
         _dstype_from_df(df)
 
 
+# Integer columns alongside string columns are treated as categorical.
+def test_dstype_from_df_mixed_int_str_returns_categorical() -> None:
+    df = pd.DataFrame({"A": [1, 2], "B": ["yes", "no"]})
+    assert _dstype_from_df(df) == DatasetType.CATEGORICAL
+
+
 # Mixed float and string columns raise ValueError.
 def test_dstype_from_df_mixed_raises_value_error() -> None:
     df = pd.DataFrame({"A": [1.0, 2.0], "B": ["yes", "no"]})
@@ -163,6 +169,14 @@ def test_coerce_df_categorical_produces_category() -> None:
     df = pd.DataFrame({"X": ["yes", "no"], "Y": ["no", "yes"]})
     result = _coerce_df(df, DatasetType.CATEGORICAL)
     assert all(str(result[c].dtype) == "category" for c in result.columns)
+
+
+# CATEGORICAL coercion converts integer columns to string categories.
+def test_coerce_df_categorical_stringifies_integers() -> None:
+    df = pd.DataFrame({"A": [1, 2], "B": ["yes", "no"]})
+    result = _coerce_df(df, DatasetType.CATEGORICAL)
+    assert all(str(result[c].dtype) == "category" for c in result.columns)
+    assert set(result["A"].astype(str)) == {"1", "2"}
 
 
 # _coerce_df does not mutate the original DataFrame.
@@ -327,6 +341,14 @@ def test_normalise_data_vt_dict_returned(
     }
     _, types = normalise_data(float_df, vt)
     assert types == vt
+
+
+# DataFrame with mixed integer and string columns normalises as discrete.
+def test_normalise_data_mixed_int_str_returns_discrete() -> None:
+    df = pd.DataFrame({"A": [1, 2], "B": ["yes", "no"]})
+    result, types = normalise_data(df, None)
+    assert isinstance(result, NumPy)
+    assert all(v == VariableType.DISCRETE for v in types.values())
 
 
 # normalise_data returns correct node names from DataFrame columns.

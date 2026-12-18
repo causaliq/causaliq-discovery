@@ -15,8 +15,11 @@ from causaliq_discovery.algorithms.bnlearn import (
     _build_hybrid_call,
     _build_r_script,
     _build_simple_call,
+    _column_code_lookup,
+    _filter_score_params,
     _parse_hc_trace,
     _r_literal,
+    _sorted_rank_lookup,
     _write_temp_datafile,
 )
 from causaliq_discovery.errors import (
@@ -56,10 +59,12 @@ class _MockData:
         nodes: tuple[str, ...],
         dstype: str,
         order: tuple[int, ...] | None = None,
+        categories: Any = None,
     ) -> None:
         self.sample = sample
         self.nodes = nodes
         self.dstype = dstype
+        self.categories = categories
         self.N = sample.shape[0]
         self.order = order if order is not None else tuple(range(len(nodes)))
         self.ext_to_orig = {n: n for n in nodes}
@@ -318,6 +323,70 @@ def test_convert_input_binary_variable_uses_factor() -> None:
     vt = {"Z": VariableType.BINARY}
     result = adapter.convert_input(data, vt, None, None, None)
     assert 'c("factor")' in result["r_data_code"]
+
+
+# convert_input recodes discrete states into sorted label order.
+def test_convert_input_recodes_discrete_states_in_label_order() -> None:
+    adapter = BnlearnAdapter()
+    sample = np.array([[0], [1], [2]], dtype=np.uint8)
+    categories = np.array([("z", "a", "m")], dtype=object)
+    data = _MockData(
+        sample,
+        ("X",),
+        "categorical",
+        categories=categories,
+    )
+    vt = {"X": VariableType.DISCRETE}
+    result = adapter.convert_input(data, vt, None, None, None)
+    lines = Path(result["data_file"]).read_text(encoding="utf-8")
+    assert lines.splitlines() == ["X", "2", "0", "1"]
+
+
+# _sorted_rank_lookup pads codes only when there are over ten states.
+def test_sorted_rank_lookup_pads_more_than_ten_states() -> None:
+    categories = tuple(f"s{i:02d}" for i in range(11))
+    lookup = _sorted_rank_lookup(tuple(reversed(categories)))
+    assert list(lookup) == list(range(110, 99, -1))
+
+
+# _column_code_lookup returns None for non-discrete columns.
+def test_column_code_lookup_non_discrete_returns_none() -> None:
+    data = _MockData(
+        np.array([[0]], dtype=np.uint8),
+        ("X",),
+        "categorical",
+        categories=np.array([("a", "b")], dtype=object),
+    )
+    assert _column_code_lookup(data, "X", {"X": "CONTINUOUS"}) is None
+
+
+# _column_code_lookup returns None when categories are unavailable.
+def test_column_code_lookup_missing_categories_returns_none() -> None:
+    data = _MockData(np.array([[0]], dtype=np.uint8), ("X",), "categorical")
+    assert _column_code_lookup(data, "X", {"X": "DISCRETE"}) is None
+
+
+# _column_code_lookup returns None when the column is unknown.
+def test_column_code_lookup_unknown_node_returns_none() -> None:
+    data = _MockData(
+        np.array([[0]], dtype=np.uint8),
+        ("Z",),
+        "categorical",
+        categories=np.array([("a", "b")], dtype=object),
+    )
+    data.ext_to_orig = {"X": "Q"}
+    assert _column_code_lookup(data, "X", {"X": "DISCRETE"}) is None
+
+
+# _column_code_lookup returns None for single-state columns.
+def test_column_code_lookup_single_state_returns_none() -> None:
+    data = _MockData(
+        np.array([[0]], dtype=np.uint8),
+        ("X",),
+        "categorical",
+        categories=np.array([("a",)], dtype=object),
+    )
+    assert _column_code_lookup(data, "X", {"X": "DISCRETE"}) is None
 
 
 # convert_input code size stays constant as the sample grows.
@@ -606,6 +675,51 @@ def test_run_without_data_file(mocker: Any) -> None:
     )
     result = BnlearnAdapter().run(_make_converted(), "hc", {})
     assert result["algorithm"] == "hc"
+
+
+# ---------------------------------------------------------------------------
+# Score parameter filtering and R concurrency helpers
+# ---------------------------------------------------------------------------
+
+
+# filter_score_params drops unused iss for discrete bic.
+def test_filter_score_params_drops_iss_for_bic() -> None:
+    params = _filter_score_params({"score": "bic", "iss": 1.0, "k": 2.0})
+    assert params == {"score": "bic", "k": 2.0}
+
+
+# filter_score_params keeps iss and drops k for bde.
+def test_filter_score_params_keeps_iss_for_bde() -> None:
+    params = _filter_score_params({"score": "bde", "iss": 1.0, "k": 2.0})
+    assert params == {"score": "bde", "iss": 1.0}
+
+
+# filter_score_params leaves unknown scores unchanged.
+def test_filter_score_params_unknown_score_unchanged() -> None:
+    params = {"score": "custom", "iss": 1.0}
+    assert _filter_score_params(params) == params
+
+
+# run does not pass unused iss to bnlearn hc for discrete bic.
+def test_run_filters_unused_iss_for_discrete_bic(mocker: Any) -> None:
+    captured: dict[str, str] = {}
+
+    def _capture(script: str, timeout: int | None = None) -> str:
+        captured["script"] = script
+        return "---ARCS---\n"
+
+    mocker.patch(
+        "causaliq_discovery.algorithms.bnlearn.run_r_script",
+        side_effect=_capture,
+    )
+    adapter = BnlearnAdapter()
+    adapter.run(
+        _make_converted("categorical"),
+        "hc",
+        {"score": "bic", "iss": 1.0, "k": 2.0},
+    )
+    assert "iss =" not in captured["script"]
+    assert "k =" in captured["script"]
 
 
 # ---------------------------------------------------------------------------

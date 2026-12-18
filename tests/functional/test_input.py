@@ -51,6 +51,27 @@ def test_csv_integer_columns_raises_value_error() -> None:
         normalise_data(INTEGER_CSV, None)
 
 
+# CSV with mixed integer and string columns normalises as discrete.
+def test_csv_mixed_integer_and_string_columns_normalise(
+    tmp_path: Path,
+) -> None:
+    csv_path = tmp_path / "mixed.csv"
+    csv_path.write_text("A,B\n1,yes\n2,no\n", encoding="utf-8")
+    _, types = normalise_data(str(csv_path), None)
+    assert all(v == VariableType.DISCRETE for v in types.values())
+
+
+# read_data treats mixed integer and string CSV columns as discrete.
+def test_read_data_mixed_integer_and_string_columns_discrete(
+    tmp_path: Path,
+) -> None:
+    csv_path = tmp_path / "mixed.csv"
+    csv_path.write_text("A,B\n1,yes\n2,no\n", encoding="utf-8")
+    result, types = read_data(str(csv_path), None)
+    assert isinstance(result, NumPy)
+    assert all(v == VariableType.DISCRETE for v in types.values())
+
+
 # CSV path with explicit CONTINUOUS variable_types returns NumPy.
 def test_csv_with_vt_dict_continuous() -> None:
     vt = {

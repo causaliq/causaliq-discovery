@@ -159,8 +159,8 @@ def _dstype_from_df(df: pd.DataFrame) -> DatasetType:
         DatasetType.CONTINUOUS or DatasetType.CATEGORICAL.
 
     Raises:
-        ValueError: If any column has an integer dtype, or if
-            float and string columns are mixed.
+        ValueError: If any column has an integer dtype without
+            string columns, or if float and string columns are mixed.
     """
     dtype_strs = {str(df[c].dtype) for c in df.columns}
     has_float = any(t in {"float32", "float64"} for t in dtype_strs)
@@ -169,15 +169,15 @@ def _dstype_from_df(df: pd.DataFrame) -> DatasetType:
     )
     has_str = any(t in {"object", "category", "str"} for t in dtype_strs)
 
-    if has_int:
-        raise ValueError(
-            "Integer columns are not supported. Cast to float "
-            "for continuous or to category for discrete data."
-        )
     if has_float and has_str:
         raise ValueError(
             "Mixed float and string columns are not supported. "
             "All columns must be the same base type."
+        )
+    if has_int and not has_str:
+        raise ValueError(
+            "Integer columns are not supported. Cast to float "
+            "for continuous or to category for discrete data."
         )
     return DatasetType.CATEGORICAL if has_str else DatasetType.CONTINUOUS
 
@@ -246,7 +246,8 @@ def _coerce_df(
     """Coerce DataFrame column dtypes for NumPy compatibility.
 
     For CONTINUOUS, all columns are cast to float32.
-    For CATEGORICAL, all columns are cast to category.
+    For CATEGORICAL, all columns are cast to string categories so that
+    integer-valued categorical states become categorical strings.
 
     Args:
         df: Source DataFrame.
@@ -260,7 +261,7 @@ def _coerce_df(
             {col: df[col].astype("float32") for col in df.columns}
         )
     return pd.DataFrame(
-        {col: df[col].astype("category") for col in df.columns}
+        {col: df[col].astype(str).astype("category") for col in df.columns}
     )
 
 

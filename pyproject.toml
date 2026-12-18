@@ -37,7 +37,8 @@ dependencies = [
     # dtype="category", which breaks categorical dataset reads through
     # causaliq-data; cap below it until that change is handled.
     "pandas>=2.2.0,<3.1",
-    "causaliq-core>=0.9.0.dev1",
+    "psutil>=5.8.0",
+    "causaliq-core>=0.9.0.dev2",
     "causaliq-data>=0.4.0.dev2",
     "causaliq-analysis>=0.5.0",
 ]
@@ -52,15 +53,16 @@ dev = [
     "flake8>=7.0.0,<8.0.0",
     "mypy>=2.0.0,<3.0.0",
     "pandas-stubs>=2.2.0",
+    "types-psutil>=5.9.0",
     "types-requests>=2.32.0",
     "pre-commit>=2.20.0",
     "build>=0.8.0",
     "twine>=4.0.0",
-    "causaliq-workflow>=0.7.0.dev2",
+    "causaliq-workflow>=0.7.0.dev5",
 ]
 test = [
-    "causaliq-core>=0.9.0.dev1",
-    "causaliq-workflow>=0.7.0.dev2",
+    "causaliq-core>=0.9.0.dev2",
+    "causaliq-workflow>=0.7.0.dev5",
     "pytest>=7.0.0",
     "pytest-cov>=4.0.0",
     "pytest-mock>=3.10.0",

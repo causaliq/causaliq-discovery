@@ -1,6 +1,7 @@
 """causaliq-discovery: Causal graph discovery from data."""
 
 import math
+from contextlib import nullcontext
 from typing import Any, Union
 
 import pandas as pd
@@ -15,10 +16,11 @@ from causaliq_discovery.params import (
     validate_all,
 )
 from causaliq_discovery.registry import AlgorithmRegistry
+from causaliq_discovery.resources import estimate_job_bytes, memory_slot
 from causaliq_discovery.result import DiscoveryResult
 from causaliq_discovery.variable_type import VariableType
 
-__version__ = "0.1.0.dev2"
+__version__ = "0.1.0.dev3"
 __author__ = "CausalIQ"
 __email__ = "info@causaliq.org"
 
@@ -195,15 +197,24 @@ def learn_graph(
             name_map.get(k, k): v for k, v in effective_hp.items()
         }
 
-        # Run the algorithm via the adapter.
-        converted = adapter.convert_input(
-            numpy_data, resolved_types, sample_size, options, seed
+        # Run the algorithm via the adapter, reserving estimated memory
+        # for bnlearn jobs so concurrent workflow jobs cannot exhaust RAM.
+        n_columns = int(numpy_data.data.shape[1])
+        cost = (
+            estimate_job_bytes(int(numpy_data.N), n_columns)
+            if spec.package == "bnlearn"
+            else 0
         )
-        timeout_seconds = int(math.ceil(timeout * 60))
-        raw_output = adapter.run(
-            converted, algorithm, mapped_hp, trace, timeout=timeout_seconds
-        )
-        graph = adapter.convert_output(raw_output)
+        guard = memory_slot(cost) if cost else nullcontext()
+        with guard:
+            converted = adapter.convert_input(
+                numpy_data, resolved_types, sample_size, options, seed
+            )
+            timeout_seconds = int(math.ceil(timeout * 60))
+            raw_output = adapter.run(
+                converted, algorithm, mapped_hp, trace, timeout=timeout_seconds
+            )
+            graph = adapter.convert_output(raw_output)
 
         metadata: dict[str, Any] = {
             "algorithm": algorithm,

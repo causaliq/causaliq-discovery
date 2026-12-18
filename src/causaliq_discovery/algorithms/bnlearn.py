@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Union, cast
 
+import numpy as np
 import pandas as pd
 from causaliq_core.graph import DAG, PDAG, SDG
 from causaliq_core.r import (
@@ -55,6 +56,45 @@ _GAUSSIAN_TESTS = frozenset({"mi", "mi-sh"})
 _SCORE_VALUE_MAP: dict[str, str] = {
     "bdeu": "bde",
 }
+
+# Score-specific parameters accepted by bnlearn for each score.
+_SCORE_ALLOWED_PARAMS: dict[str, frozenset[str]] = {
+    "aic": frozenset({"k"}),
+    "bic": frozenset({"k"}),
+    "aic-g": frozenset({"k"}),
+    "bic-g": frozenset({"k"}),
+    "bde": frozenset({"iss", "prior"}),
+    "bds": frozenset({"iss", "prior"}),
+    "bdj": frozenset({"iss", "prior"}),
+    "bge": frozenset({"prior"}),
+    "k2": frozenset(),
+    "loglik": frozenset(),
+    "loglik-g": frozenset(),
+}
+
+# Hyperparameters that only apply to specific scores.
+_SCORE_SPECIFIC_PARAMS = frozenset({"k", "iss", "prior"})
+
+
+def _filter_score_params(params: dict[str, Any]) -> dict[str, Any]:
+    """Remove score-specific parameters the score does not accept.
+
+    Args:
+        params: Hyperparameters using bnlearn score names.
+
+    Returns:
+        Parameters without score-specific arguments unused by the score.
+    """
+    score = str(params.get("score", ""))
+    allowed = _SCORE_ALLOWED_PARAMS.get(score)
+    if allowed is None:
+        return params
+    return {
+        key: value
+        for key, value in params.items()
+        if key not in _SCORE_SPECIFIC_PARAMS or key in allowed
+    }
+
 
 # Map bnlearn action strings to common trace operation names.
 _OPERATIONS: dict[str, str] = {
@@ -147,6 +187,10 @@ class BnlearnAdapter(PackageAdapter):
             )
             for col in columns
         }
+        if ordered_sample.dtype == np.uint8 and data.dstype == "categorical":
+            ordered_sample = _encode_discrete_codes(
+                data, ordered_sample, columns, node_types
+            )
         data_file = _write_temp_datafile(ordered_sample, columns)
         r_data_code = datafile_to_r_code(
             data_file, columns, node_types, varname=_DATA_VARNAME
@@ -228,6 +272,10 @@ class BnlearnAdapter(PackageAdapter):
                 params["score"] = params["score"] + "-g"
             if "test" in params and params["test"] in _GAUSSIAN_TESTS:
                 params["test"] = params["test"] + "-g"
+
+        # Remove score-specific arguments that the selected score does not
+        # accept (for example iss is unused by bic).
+        params = _filter_score_params(params)
 
         # Transform k for discrete BIC: bnlearn uses an absolute
         # penalty; the common penalty_weight is a relative multiplier
@@ -341,6 +389,88 @@ class BnlearnAdapter(PackageAdapter):
 # ---------------------------------------------------------------------------
 # Private helpers
 # ---------------------------------------------------------------------------
+
+
+def _sorted_rank_lookup(categories: Any) -> np.ndarray:
+    """Return uint8 codes ordered by sorted category labels.
+
+    Single-digit codes already sort correctly as R factor level strings.
+    For more than ten categories, codes are padded with a fixed-width
+    offset so lexicographic level ordering matches numeric rank order.
+
+    Args:
+        categories: Category labels in the data object's code order.
+
+    Returns:
+        Lookup array mapping an old code to its sorted-label code.
+    """
+    order = sorted(range(len(categories)), key=lambda i: categories[i])
+    ranks = [0] * len(categories)
+    for rank, old in enumerate(order):
+        ranks[old] = rank
+    if len(categories) <= 10:
+        return np.array(ranks, dtype=np.uint8)
+    width = len(str(len(categories) - 1))
+    offset = 10**width
+    return np.array([offset + r for r in ranks], dtype=np.uint8)
+
+
+def _column_code_lookup(
+    data: Any, column: str, node_types: dict[str, str]
+) -> np.ndarray | None:
+    """Return a recoding lookup for a discrete column, or None.
+
+    Args:
+        data: CausalIQ data object holding the categories.
+        column: External column name.
+        node_types: R node type per column (DISCRETE, CONTINUOUS, ...).
+
+    Returns:
+        Lookup array, or None when the column is not discrete or has no
+        categories available.
+    """
+    if node_types.get(column) != "DISCRETE":
+        return None
+    categories = getattr(data, "categories", None)
+    if categories is None:
+        return None
+    ext_to_orig = getattr(data, "ext_to_orig", {})
+    orig = ext_to_orig.get(column, column)
+    nodes = getattr(data, "nodes", ())
+    if orig not in nodes:
+        return None
+    cats = categories[nodes.index(orig)]
+    if cats is None or len(cats) < 2:
+        return None
+    return _sorted_rank_lookup(cats)
+
+
+def _encode_discrete_codes(
+    data: Any,
+    sample: Any,
+    columns: list[str],
+    node_types: dict[str, str],
+) -> Any:
+    """Recode discrete sample columns to label-sorted codes.
+
+    R reads discrete columns as factors, whose levels are sorted
+    lexicographically.  The recoded codes preserve the sorted category
+    label order in that factor ordering, matching the legacy label input.
+
+    Args:
+        data: CausalIQ data object holding the categories.
+        sample: Sample array of uint8 category codes to recode.
+        columns: Column names in ``sample`` order.
+        node_types: R node type per column.
+
+    Returns:
+        The recoded sample array.
+    """
+    for j, column in enumerate(columns):
+        lookup = _column_code_lookup(data, column, node_types)
+        if lookup is not None:
+            sample[:, j] = lookup[sample[:, j]]
+    return sample
 
 
 def _write_temp_datafile(sample: Any, columns: list[str]) -> str:

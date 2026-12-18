@@ -17,6 +17,7 @@ workflow run.
 from __future__ import annotations
 
 import json
+from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 from causaliq_core.bn import BN
@@ -30,6 +31,12 @@ if TYPE_CHECKING:  # pragma: no cover
 
 # Input path (+ variable type overrides) -> loaded NumPy data object.
 _DATA_CACHE: dict[str, NumPy] = {}
+
+# Cache keys whose data holds every row of the input file.
+_DATA_CACHE_COMPLETE: set[str] = set()
+
+# Serialises cache fill so parallel jobs do not read the same file twice.
+_DATA_CACHE_LOCK = Lock()
 
 # Reference network path -> parsed BN object.
 _REFERENCE_CACHE: dict[str, BN] = {}
@@ -46,7 +53,9 @@ _SUFFIX_MULTIPLIERS = {
 
 def clear_data_cache() -> None:
     """Clear all cached data objects (mainly for tests)."""
-    _DATA_CACHE.clear()
+    with _DATA_CACHE_LOCK:
+        _DATA_CACHE.clear()
+        _DATA_CACHE_COMPLETE.clear()
     _REFERENCE_CACHE.clear()
 
 
@@ -199,8 +208,54 @@ def load_cached_data(
     if max_n is not None and randomise and "row_sample" in randomise:
         max_n = max_n * 10
     key = _cache_key(input_path, variable_types)
-    cached = _DATA_CACHE.get(key)
-    if cached is None or (max_n is not None and cached.data.shape[0] < max_n):
-        cached, _ = read_data(input_path, variable_types, max_n)
-        _DATA_CACHE[key] = cached
-    return cached.copy_working_state()
+    dataset = _cached_dataset(key, input_path, variable_types, max_n)
+    return dataset.copy_working_state()
+
+
+def _needs_read(key: str, cached: NumPy | None, max_n: int | None) -> bool:
+    """Return True when the cached dataset cannot satisfy the request.
+
+    Args:
+        key: Cache key of the dataset.
+        cached: Cached dataset, or None when absent.
+        max_n: Required number of rows, or None for every row.
+
+    Returns:
+        True when the input file must be read again.
+    """
+    if cached is None:
+        return True
+    if max_n is None:
+        return key not in _DATA_CACHE_COMPLETE
+    return int(cached.data.shape[0]) < max_n
+
+
+def _cached_dataset(
+    key: str,
+    input_path: str,
+    variable_types: dict[str, Any] | None,
+    max_n: int | None,
+) -> NumPy:
+    """Return the cached dataset for a key, reading it if required.
+
+    Args:
+        key: Cache key of the dataset.
+        input_path: CSV input path.
+        variable_types: Optional variable type overrides.
+        max_n: Required number of rows, or None for every row.
+
+    Returns:
+        The cached dataset, loaded at least up to ``max_n`` rows.
+    """
+    with _DATA_CACHE_LOCK:
+        cached = _DATA_CACHE.get(key)
+        if not _needs_read(key, cached, max_n):
+            assert cached is not None
+            return cached
+        loaded, _ = read_data(input_path, variable_types, max_n)
+        _DATA_CACHE[key] = loaded
+        if max_n is None:
+            _DATA_CACHE_COMPLETE.add(key)
+        else:
+            _DATA_CACHE_COMPLETE.discard(key)
+        return loaded

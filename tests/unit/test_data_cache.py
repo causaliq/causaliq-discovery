@@ -1,5 +1,8 @@
 """Unit tests for cross-job data cache helpers."""
 
+import threading
+from typing import Any
+
 from causaliq_discovery.data_cache import (
     _DATA_CACHE,
     _cache_key,
@@ -216,3 +219,75 @@ def test_load_cached_data_rereads_for_larger_size(mocker) -> None:
 
     assert mock_read.call_count == 2
     assert mock_read.call_args.args[2] == 500
+
+
+# A whole-file read is reused for later whole-file requests.
+def test_load_cached_data_reuses_complete_read(mocker) -> None:
+    fake_numpy = mocker.MagicMock()
+    fake_numpy.data.shape = (100, 2)
+    mock_read = mocker.patch(
+        "causaliq_discovery.data_cache.read_data",
+        return_value=(fake_numpy, {}),
+    )
+    clear_data_cache()
+
+    load_cached_data("data.csv", None, None, None)
+    load_cached_data("data.csv", None, None, None)
+
+    assert mock_read.call_count == 1
+
+
+# A whole-file request reloads a partial cache.
+def test_load_cached_data_complete_read_replaces_partial(mocker) -> None:
+    small = mocker.MagicMock()
+    small.data.shape = (50, 2)
+    full = mocker.MagicMock()
+    full.data.shape = (500, 2)
+    mock_read = mocker.patch(
+        "causaliq_discovery.data_cache.read_data",
+        side_effect=[(small, {}), (full, {})],
+    )
+    clear_data_cache()
+
+    load_cached_data("data.csv", None, [50], None)
+    load_cached_data("data.csv", None, None, None)
+
+    assert mock_read.call_count == 2
+
+
+# Concurrent loads of the same dataset perform a single read.
+def test_load_cached_data_serialises_concurrent_reads(
+    mocker: Any,
+) -> None:
+    calls: list[int] = []
+    started = threading.Event()
+    release = threading.Event()
+    fake_numpy = mocker.MagicMock()
+    fake_numpy.data.shape = (10, 2)
+
+    def fake_read(*args: Any, **kwargs: Any) -> Any:
+        calls.append(1)
+        started.set()
+        release.wait(timeout=5)
+        return fake_numpy, {}
+
+    mocker.patch(
+        "causaliq_discovery.data_cache.read_data",
+        side_effect=fake_read,
+    )
+    clear_data_cache()
+    first = threading.Thread(
+        target=load_cached_data,
+        args=("data.csv", None, [10], None),
+    )
+    first.start()
+    assert started.wait(timeout=5)
+    second = threading.Thread(
+        target=load_cached_data,
+        args=("data.csv", None, [10], None),
+    )
+    second.start()
+    release.set()
+    first.join(timeout=5)
+    second.join(timeout=5)
+    assert len(calls) == 1
