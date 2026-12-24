@@ -10,12 +10,7 @@ from typing import Any, Union, cast
 import numpy as np
 import pandas as pd
 from causaliq_core.graph import DAG, PDAG, SDG
-from causaliq_core.r import (
-    datafile_to_r_code,
-    r_arcs_to_edges,
-    run_r_script,
-    write_r_datafile,
-)
+from causaliq_core.r import r_arcs_to_edges, run_r_script, write_r_datafile
 from causaliq_data import Data
 from causaliq_data.numpy import NumPy
 
@@ -147,13 +142,15 @@ class BnlearnAdapter(PackageAdapter):
 
         The sample is written to a uniquely named CSV datafile and the
         returned ``r_data_code`` reads it back with ``read.csv``.
-        Categorical columns become R factors and continuous columns
-        become numeric vectors.  Handing the data over as a datafile
-        keeps R's cost linear in the sample size: serialising values
-        as R source code makes the R parser build one vector per
-        value, which is orders of magnitude slower for large samples.
-        Normalisation and sampling are applied by ``learn_graph``
-        before this method is called.
+        Discrete columns with known category labels are read as integer
+        codes and decoded to R factors using R's locale collation, while
+        unlabelled categorical columns use R's factor reader and
+        continuous columns become numeric vectors.  Handing the data over
+        as a datafile keeps R's cost linear in the sample size:
+        serialising values as R source code makes the R parser build one
+        vector per value, which is orders of magnitude slower for large
+        samples.  Normalisation and sampling are applied by
+        ``learn_graph`` before this method is called.
 
         The caller owns the datafile; :meth:`run` deletes it once the
         R script has finished.
@@ -187,14 +184,11 @@ class BnlearnAdapter(PackageAdapter):
             )
             for col in columns
         }
-        if ordered_sample.dtype == np.uint8 and data.dstype == "categorical":
-            ordered_sample = _encode_discrete_codes(
-                data, ordered_sample, columns, node_types
-            )
-        data_file = _write_temp_datafile(ordered_sample, columns)
-        r_data_code = datafile_to_r_code(
-            data_file, columns, node_types, varname=_DATA_VARNAME
+        labels = _discrete_column_labels(
+            data, columns, node_types, ordered_sample
         )
+        data_file = _write_temp_datafile(ordered_sample, columns)
+        r_data_code = _build_data_code(data_file, columns, node_types, labels)
         return {
             "r_data_code": r_data_code,
             "data_file": data_file,
@@ -391,86 +385,192 @@ class BnlearnAdapter(PackageAdapter):
 # ---------------------------------------------------------------------------
 
 
-def _sorted_rank_lookup(categories: Any) -> np.ndarray:
-    """Return uint8 codes ordered by sorted category labels.
+_FACTOR_DECODER = (
+    ".decode_factor <- function(codes, labels) {\n"
+    "    codes <- as.integer(codes)\n"
+    "    used <- sort(unique(codes[!is.na(codes)]))\n"
+    "    labs <- labels[used + 1L]\n"
+    "    ord <- order(labs)\n"
+    "    rank <- integer(length(labels))\n"
+    "    rank[used + 1L] <- match(seq_along(used), ord)\n"
+    "    factor(rank[codes + 1L], levels = seq_along(ord), "
+    "labels = labs[ord])\n"
+    "}"
+)
 
-    Single-digit codes already sort correctly as R factor level strings.
-    For more than ten categories, codes are padded with a fixed-width
-    offset so lexicographic level ordering matches numeric rank order.
+
+def _discrete_column_labels(
+    data: Any,
+    columns: list[str],
+    node_types: dict[str, str],
+    sample: Any,
+) -> dict[str, tuple[str, ...]]:
+    """Return labels for discrete columns read as integer codes.
+
+    Labels are passed to R so factor levels can be sorted with R's
+    locale collation, matching legacy
+    ``read.csv(colClasses = "factor")`` level ordering.  Non-integer
+    samples fall back to R factor parsing, which preserves the
+    behaviour of mixed continuous/categorical inputs.
 
     Args:
-        categories: Category labels in the data object's code order.
+        data: CausalIQ data object holding the categories.
+        columns: Column names in sample order.
+        node_types: R node type per column.
+        sample: Sample array written to the temporary CSV.
 
     Returns:
-        Lookup array mapping an old code to its sorted-label code.
+        Mapping from column name to labels in code order.
     """
-    order = sorted(range(len(categories)), key=lambda i: categories[i])
-    ranks = [0] * len(categories)
-    for rank, old in enumerate(order):
-        ranks[old] = rank
-    if len(categories) <= 10:
-        return np.array(ranks, dtype=np.uint8)
-    width = len(str(len(categories) - 1))
-    offset = 10**width
-    return np.array([offset + r for r in ranks], dtype=np.uint8)
+    if not np.issubdtype(sample.dtype, np.integer):
+        return {}
+    labels: dict[str, tuple[str, ...]] = {}
+    for column in columns:
+        values = _column_labels(data, column, node_types)
+        if values is not None:
+            labels[column] = values
+    return labels
 
 
-def _column_code_lookup(
-    data: Any, column: str, node_types: dict[str, str]
-) -> np.ndarray | None:
-    """Return a recoding lookup for a discrete column, or None.
+def _column_labels(
+    data: Any,
+    column: str,
+    node_types: dict[str, str],
+) -> tuple[str, ...] | None:
+    """Return category labels for a discrete column, if available.
 
     Args:
         data: CausalIQ data object holding the categories.
         column: External column name.
-        node_types: R node type per column (DISCRETE, CONTINUOUS, ...).
+        node_types: R node type per column.
 
     Returns:
-        Lookup array, or None when the column is not discrete or has no
-        categories available.
+        Labels in the data object's code order, or None when the column
+        is not discrete or has no category labels.
     """
     if node_types.get(column) != "DISCRETE":
         return None
     categories = getattr(data, "categories", None)
     if categories is None:
         return None
-    ext_to_orig = getattr(data, "ext_to_orig", {})
-    orig = ext_to_orig.get(column, column)
+    orig = getattr(data, "ext_to_orig", {}).get(column, column)
     nodes = getattr(data, "nodes", ())
     if orig not in nodes:
         return None
     cats = categories[nodes.index(orig)]
-    if cats is None or len(cats) < 2:
+    if cats is None:
         return None
-    return _sorted_rank_lookup(cats)
+    return tuple(str(value) for value in cats)
 
 
-def _encode_discrete_codes(
-    data: Any,
-    sample: Any,
-    columns: list[str],
-    node_types: dict[str, str],
-) -> Any:
-    """Recode discrete sample columns to label-sorted codes.
-
-    R reads discrete columns as factors, whose levels are sorted
-    lexicographically.  The recoded codes preserve the sorted category
-    label order in that factor ordering, matching the legacy label input.
+def _r_character_literal(value: str) -> str:
+    """Return an escaped R string literal.
 
     Args:
-        data: CausalIQ data object holding the categories.
-        sample: Sample array of uint8 category codes to recode.
-        columns: Column names in ``sample`` order.
-        node_types: R node type per column.
+        value: Python string to quote.
 
     Returns:
-        The recoded sample array.
+        Double-quoted R string literal.
     """
-    for j, column in enumerate(columns):
-        lookup = _column_code_lookup(data, column, node_types)
-        if lookup is not None:
-            sample[:, j] = lookup[sample[:, j]]
-    return sample
+    escaped = (
+        value.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+    )
+    return f'"{escaped}"'
+
+
+def _r_path_literal(path: str) -> str:
+    """Return an R string literal for a filesystem path.
+
+    Args:
+        path: Filesystem path.
+
+    Returns:
+        Double-quoted R string literal with forward slashes.
+    """
+    return _r_character_literal(path.replace("\\", "/"))
+
+
+def _r_character_vector(values: tuple[str, ...]) -> str:
+    """Return an R character vector literal.
+
+    Args:
+        values: Strings to place in the vector.
+
+    Returns:
+        R ``c(...)`` expression.
+    """
+    items = ", ".join(_r_character_literal(value) for value in values)
+    return f"c({items})"
+
+
+def _r_col_classes(
+    columns: list[str],
+    node_types: dict[str, str],
+    labels: dict[str, tuple[str, ...]],
+) -> str:
+    """Return R colClasses for integer and continuous columns.
+
+    Args:
+        columns: Column names in file order.
+        node_types: R node type per column.
+        labels: Columns with labels that will be decoded to factors in R.
+
+    Returns:
+        R vector expression, e.g. ``c("integer", "numeric")``.
+    """
+    classes: list[str] = []
+    for column in columns:
+        if column in labels:
+            classes.append('"integer"')
+        elif node_types.get(column) == "DISCRETE":
+            classes.append('"factor"')
+        else:
+            classes.append('"numeric"')
+    return "c(" + ", ".join(classes) + ")"
+
+
+def _build_data_code(
+    path: str,
+    columns: list[str],
+    node_types: dict[str, str],
+    labels: dict[str, tuple[str, ...]],
+) -> str:
+    """Return R code reading the datafile and decoding factors in R.
+
+    Discrete columns with known labels are read as integer codes and
+    converted to factors in R using R's locale collation, matching the
+    legacy label input.  Columns without labels keep R's factor reader.
+
+    Args:
+        path: Full path of the temporary CSV datafile.
+        columns: Column names in file order.
+        node_types: R node type per column.
+        labels: Category labels for integer-coded discrete columns.
+
+    Returns:
+        R source code assigning the data.frame to ``df``.
+    """
+    classes = _r_col_classes(columns, node_types, labels)
+    read_line = (
+        f"{_DATA_VARNAME} <- read.csv({_r_path_literal(path)}, "
+        f"colClasses = {classes}, check.names = FALSE)"
+    )
+    lines = [read_line]
+    if not labels:
+        return read_line
+    lines.append(_FACTOR_DECODER)
+    for column, values in labels.items():
+        col_lit = _r_character_literal(column)
+        vec = _r_character_vector(values)
+        lines.append(
+            f"{_DATA_VARNAME}[[{col_lit}]] <- "
+            f".decode_factor({_DATA_VARNAME}[[{col_lit}]], {vec})"
+        )
+    return "\n".join(lines)
 
 
 def _write_temp_datafile(sample: Any, columns: list[str]) -> str:

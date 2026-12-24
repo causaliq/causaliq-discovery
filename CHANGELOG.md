@@ -58,18 +58,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   serialises cache fills so concurrent matrix jobs do not read the same
   dataset twice, and it only reloads partial caches when a larger or
   whole-file read is required.
-- **bnlearn state ordering** - discrete columns are recoded to padded codes
-  ordered by sorted category labels before R reads them as factors, matching
-  the legacy label input's state ordering and reducing numerical tie-break
-  differences at very large sample sizes.  Score-specific arguments unused by
-  the selected score (such as `iss` for BIC) are no longer passed to R.
+- **bnlearn state ordering** - discrete columns are now written as raw
+  integer codes and decoded to R factors in R from their category labels.
+  R's own locale collation determines the factor level order, matching legacy
+  `read.csv(colClasses = "factor")` ordering (including labels such as `x_175`
+  where Python and R sorting differ).  Score-specific arguments unused by the
+  selected score (such as `iss` for BIC) are no longer passed to R.
 - **Memory admission for bnlearn jobs** - each bnlearn `learn_graph` call now
   reserves an estimated memory budget (based on sample rows and columns, with
   a safety factor covering R factor storage and bnlearn caches) before data
   preparation and the R subprocess start.  Concurrent workflow jobs run while
   their combined estimates fit the budget; larger jobs are queued, and a job
-  larger than the whole budget runs alone.  The budget is half of total
-  physical memory.  Requires `psutil`.
+  larger than the whole budget runs alone.  Small jobs may backfill remaining
+  budget when a larger queued job is blocked, avoiding head-of-line delays.
+  The budget is half of total physical memory.  Requires `psutil`.
 - **Documentation build** - the `docs` extra pins `mkdocstrings==1.0.8` and
   `mkdocstrings-python==2.0.11` for Python 3.11 and later. `mkdocstrings`
   0.30.1 failed to render any page because `pymdown-extensions`, which

@@ -9,7 +9,7 @@ Mark: ``@pytest.mark.r_integration``
 
 import tempfile
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Iterator
 
 import numpy as np
 import pytest
@@ -41,10 +41,12 @@ class _MockData:
         nodes: tuple[str, ...],
         dstype: str,
         order: tuple[int, ...] | None = None,
+        categories: Any = None,
     ) -> None:
         self.sample = sample
         self.nodes = nodes
         self.dstype = dstype
+        self.categories = categories
         self.N = sample.shape[0]
         self.order = order if order is not None else tuple(range(len(nodes)))
         self.ext_to_orig = {n: n for n in nodes}
@@ -130,3 +132,36 @@ def test_mixed_dataframe_code_correct_column_types_in_r() -> None:
     cont_numeric, disc_factor = stdout.strip().split("\t")
     assert cont_numeric.strip() == "TRUE"
     assert disc_factor.strip() == "TRUE"
+
+
+# r_integration test: decoded factor levels match R locale ordering.
+@pytest.mark.r_integration
+def test_discrete_factor_levels_match_r_locale_order() -> None:
+    """Factor levels use R collation and only observed state labels.
+
+    The underscore labels make Python sorted order differ from R's
+    locale order, reproducing the legacy factor level behaviour.
+    """
+    labels = ("x225_275", "x_450", "x175_225", "x_unused")
+    sample = np.array([[0], [1], [2], [0]], dtype=np.uint8)
+    data = _MockData(
+        sample,
+        ("X",),
+        "categorical",
+        categories=[labels],
+    )
+    converted = BnlearnAdapter().convert_input(
+        data, {"X": VariableType.DISCRETE}, None, None, None
+    )
+    check_script = (
+        converted["r_data_code"]
+        + "\nexpected <- factor(c('x225_275', 'x_450', "
+        + "'x175_225', 'x225_275'))\n"
+        + "cat(identical(levels(df$X), levels(expected)), "
+        + "identical(as.character(df$X), as.character(expected)), "
+        + "sep='\\t')\n"
+    )
+    stdout = run_r_script(check_script)
+    levels_match, values_match = stdout.strip().split("\t")
+    assert levels_match.strip() == "TRUE"
+    assert values_match.strip() == "TRUE"

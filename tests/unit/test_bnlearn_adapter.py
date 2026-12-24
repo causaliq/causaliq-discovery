@@ -15,11 +15,9 @@ from causaliq_discovery.algorithms.bnlearn import (
     _build_hybrid_call,
     _build_r_script,
     _build_simple_call,
-    _column_code_lookup,
     _filter_score_params,
     _parse_hc_trace,
     _r_literal,
-    _sorted_rank_lookup,
     _write_temp_datafile,
 )
 from causaliq_discovery.errors import (
@@ -325,8 +323,8 @@ def test_convert_input_binary_variable_uses_factor() -> None:
     assert 'c("factor")' in result["r_data_code"]
 
 
-# convert_input recodes discrete states into sorted label order.
-def test_convert_input_recodes_discrete_states_in_label_order() -> None:
+# convert_input keeps raw codes and decodes factors in R with labels.
+def test_convert_input_decodes_discrete_states_in_r() -> None:
     adapter = BnlearnAdapter()
     sample = np.array([[0], [1], [2]], dtype=np.uint8)
     categories = np.array([("z", "a", "m")], dtype=object)
@@ -339,54 +337,10 @@ def test_convert_input_recodes_discrete_states_in_label_order() -> None:
     vt = {"X": VariableType.DISCRETE}
     result = adapter.convert_input(data, vt, None, None, None)
     lines = Path(result["data_file"]).read_text(encoding="utf-8")
-    assert lines.splitlines() == ["X", "2", "0", "1"]
-
-
-# _sorted_rank_lookup pads codes only when there are over ten states.
-def test_sorted_rank_lookup_pads_more_than_ten_states() -> None:
-    categories = tuple(f"s{i:02d}" for i in range(11))
-    lookup = _sorted_rank_lookup(tuple(reversed(categories)))
-    assert list(lookup) == list(range(110, 99, -1))
-
-
-# _column_code_lookup returns None for non-discrete columns.
-def test_column_code_lookup_non_discrete_returns_none() -> None:
-    data = _MockData(
-        np.array([[0]], dtype=np.uint8),
-        ("X",),
-        "categorical",
-        categories=np.array([("a", "b")], dtype=object),
-    )
-    assert _column_code_lookup(data, "X", {"X": "CONTINUOUS"}) is None
-
-
-# _column_code_lookup returns None when categories are unavailable.
-def test_column_code_lookup_missing_categories_returns_none() -> None:
-    data = _MockData(np.array([[0]], dtype=np.uint8), ("X",), "categorical")
-    assert _column_code_lookup(data, "X", {"X": "DISCRETE"}) is None
-
-
-# _column_code_lookup returns None when the column is unknown.
-def test_column_code_lookup_unknown_node_returns_none() -> None:
-    data = _MockData(
-        np.array([[0]], dtype=np.uint8),
-        ("Z",),
-        "categorical",
-        categories=np.array([("a", "b")], dtype=object),
-    )
-    data.ext_to_orig = {"X": "Q"}
-    assert _column_code_lookup(data, "X", {"X": "DISCRETE"}) is None
-
-
-# _column_code_lookup returns None for single-state columns.
-def test_column_code_lookup_single_state_returns_none() -> None:
-    data = _MockData(
-        np.array([[0]], dtype=np.uint8),
-        ("X",),
-        "categorical",
-        categories=np.array([("a",)], dtype=object),
-    )
-    assert _column_code_lookup(data, "X", {"X": "DISCRETE"}) is None
+    assert lines.splitlines() == ["X", "0", "1", "2"]
+    assert 'colClasses = c("integer")' in result["r_data_code"]
+    assert ".decode_factor" in result["r_data_code"]
+    assert 'c("z", "a", "m")' in result["r_data_code"]
 
 
 # convert_input code size stays constant as the sample grows.

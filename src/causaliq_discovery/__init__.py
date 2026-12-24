@@ -20,7 +20,7 @@ from causaliq_discovery.resources import estimate_job_bytes, memory_slot
 from causaliq_discovery.result import DiscoveryResult
 from causaliq_discovery.variable_type import VariableType
 
-__version__ = "0.1.0.dev3"
+__version__ = "0.1.0.dev4"
 __author__ = "CausalIQ"
 __email__ = "info@causaliq.org"
 

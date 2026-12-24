@@ -95,3 +95,53 @@ def test_memory_admission_waits_for_budget_release() -> None:
     admission.release(60)
     assert entered.wait(timeout=5)
     thread.join(timeout=5)
+
+
+# _choose returns None when no jobs are waiting.
+def test_memory_admission_choose_empty_returns_none() -> None:
+    admission = _MemoryAdmission(lambda: 100)
+    assert admission._choose(100) is None
+
+
+# _choose selects the head waiter when it fits.
+def test_memory_admission_choose_head_when_it_fits() -> None:
+    admission = _MemoryAdmission(lambda: 100)
+    head = object()
+    admission._waiters = [(head, 60)]
+    assert admission._choose(100) is head
+
+
+# _choose backfills a small waiter when the head job is blocked.
+def test_memory_admission_choose_backfills_small_job() -> None:
+    admission = _MemoryAdmission(lambda: 100)
+    admission._reserved = 80
+    head = object()
+    small = object()
+    admission._waiters = [(head, 40), (small, 10)]
+    assert admission._choose(100) is small
+
+
+# _choose returns None when the head and all smaller jobs do not fit.
+def test_memory_admission_choose_none_when_all_blocked() -> None:
+    admission = _MemoryAdmission(lambda: 100)
+    admission._reserved = 80
+    head = object()
+    large = object()
+    admission._waiters = [(head, 40), (large, 30)]
+    assert admission._choose(100) is None
+
+
+# acquire cleans up its waiter when interrupted while waiting.
+def test_memory_admission_acquire_cleans_up_on_exception(
+    mocker: Any,
+) -> None:
+    admission = _MemoryAdmission(lambda: 100)
+    mocker.patch.object(
+        admission,
+        "_wait_for_turn",
+        side_effect=KeyboardInterrupt(),
+    )
+    with pytest.raises(KeyboardInterrupt):
+        admission.acquire(10)
+    assert admission._waiters == []
+    assert admission._reserved == 0
