@@ -65,6 +65,17 @@ repository as release `causal-cmd-1.3.0-causaliq.1`; fetch and verify it
 with `tests/integration/setup/fetch-causal-cmd-jar.ps1`. See the
 [Algorithm User Guide](docs/userguide/algorithms.md) for full details.
 
+### Pinned R and bnlearn
+
+To reproduce published bnlearn results, use R 4.5.1 with bnlearn 5.0.2
+rather than the current CRAN releases.  The artifacts, checksums and
+install steps are recorded in the same `third-party-binaries` repository
+(`RECREATING.md`); fetch and verify them with:
+
+```powershell
+.\tests\integration\setup\fetch-pinned-r.ps1
+```
+
 ---
 
 ## Integration with CausalIQ Ecosystem

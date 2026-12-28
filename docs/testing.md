@@ -33,6 +33,20 @@ automatically when R or bnlearn is not installed.
 .\scripts\activate.ps1; python -m pytest -m r_integration -v --no-cov
 ```
 
+To reproduce published results, install the pinned R 4.5.1 and bnlearn
+5.0.2 rather than the current CRAN releases.  The artifacts, checksums
+and steps are in the private `third-party-binaries` repository
+(`RECREATING.md`); fetch and verify them on any platform with:
+
+```sh
+python tests/integration/setup/fetch_pinned_artefacts.py --target r --target bnlearn
+```
+
+On Windows, `fetch-pinned-r.ps1 -InstallR -InstallBnlearn` fetches and
+installs both; building bnlearn from source needs Rtools.  The
+`r-integration` workflow runs this pinned stack weekly (and on demand)
+on Ubuntu, Windows and macOS.
+
 ### Java integration tests
 
 Java integration tests run real Tetrad FGES calls via the pinned
