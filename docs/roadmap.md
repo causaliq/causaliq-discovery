@@ -1,6 +1,6 @@
 # CausalIQ Discovery - Development Roadmap
 
-**Last updated**: November 27, 2026
+**Last updated**: December 28, 2026
 
 This project roadmap fits into the [overall ecosystem roadmap](https:/https://causaliq.org/projects/ecosystem_roadmap/)
 
@@ -31,12 +31,13 @@ knowledge guidance with the following commit sequence:
 1. ✅ Optimise data loading
 1. ✅ Data ordering and randomisation
 1. ✅ Add timeout parameter
-1. 🛣️ Standardise and consolidate metadata
-1. 🛣️ [Investigate poor performance](current_task.md)
+1. ✅ Standardise and consolidate metadata
+1. ✅ Investigate poor performance
+1. ✅ Refactor large modules e.g. `workflow_action`, remove code from init.py1.
+1. ✅ Support Python 3.10-14, with 3.12 as default
+1. ✅ Adopt SPEC 0 minimum dependency versions and badge
+1. 🚧 [Investigate native R crashes](current_task.md)
 1. 🛣️ `learn_graph` should report correct graph type, and initial and final score.
-* 🛣️ Refactor large modules e.g. `workflow_action`, remove code from init.py1.
-* ✅ Support Python 3.10-14, with 3.12 as default
-* ✅ Adopt SPEC 0 minimum dependency versions and badge
 ---
 
 ## ✅ Previous Releases

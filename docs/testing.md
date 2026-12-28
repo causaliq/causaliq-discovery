@@ -52,6 +52,11 @@ The helper script stores it locally as
 	-ExpectedSha256 <sha256>
 ```
 
+The pinned profile `tetrad_fges_1_3_0` resolves to release
+`causal-cmd-1.3.0-causaliq.1` with SHA256
+`AD888C038AD6E1E48339CDB3E58520FA9169E6825DE7C2F979989F8B869CED4E`,
+which is the `causal-cmd` version the legacy FGES runs used.
+
 Set `CQ_JAVA_DIR` to the downloaded JAR directory, then run:
 
 ```powershell

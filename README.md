@@ -59,10 +59,11 @@ Current Tetrad support expects this file under `CQ_JAVA_DIR`:
 
 - `causal-cmd-1.3.0.jar`
 
-Download the JAR from the
-[GitHub releases page](https://github.com/causaliq/causaliq-discovery/releases).
-See the [Algorithm User Guide](docs/userguide/algorithms.md) for full
-details.
+The JAR is pinned in the private
+[third-party-binaries](https://github.com/causaliq/third-party-binaries)
+repository as release `causal-cmd-1.3.0-causaliq.1`; fetch and verify it
+with `tests/integration/setup/fetch-causal-cmd-jar.ps1`. See the
+[Algorithm User Guide](docs/userguide/algorithms.md) for full details.
 
 ---
 

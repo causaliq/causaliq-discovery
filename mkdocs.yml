@@ -69,6 +69,7 @@ nav:
   - Architecture:
     - Architectural Overview: architecture/overview.md
     - Adding Algorithms: architecture/adding-algorithms.md
+    - R Crash Investigation: architecture/r_crash_investigation.md
   - Testing: testing.md
   - API Reference:
     - API Overview: api/overview.md
